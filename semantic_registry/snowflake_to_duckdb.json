@@ -1,0 +1,121 @@
+{
+  "DATEADD": {
+    "semantic_status": "semantically-equivalent",
+    "implementation_pending": false,
+    "last_run": "2026-05-07",
+    "counter_examples": [],
+    "notes": "21/21 test cases produce semantically equivalent calendar/temporal values. Coverage: all units (year/quarter/month/week/day/hour/minute/second/millisecond/microsecond), month-end snapping (Jan 31 + 1 month \u2192 Feb 29/28), leap-year handling, negative intervals, zero, NULL in each arg position, large values. Type-level note: DuckDB DATE+INTERVAL returns TIMESTAMP (not DATE) for day-or-larger units \u2014 calendar values match but downstream column type differs. SQLGlot could optionally wrap the result in CAST(... AS DATE) when input is DATE."
+  },
+  "GET_IGNORE_CASE": {
+    "semantic_status": "not-equivalent",
+    "implementation_pending": true,
+    "last_run": "2026-05-07",
+    "counter_examples": [
+      {
+        "alias": "same_case",
+        "input": "GET_IGNORE_CASE(OBJECT_CONSTRUCT('Key1', 1, 'key2', 2), 'Key1')",
+        "source_result": "1",
+        "target_result": "Catalog Error: Scalar Function with name get_ignore_case does not exist",
+        "explanation": "sqlglot emits GET_IGNORE_CASE verbatim; DuckDB has no such function. Snowflake GET_IGNORE_CASE is a VARIANT/OBJECT case-insensitive key accessor with no direct DuckDB equivalent. All 8 test cases fail. A transpilation fix would require mapping to a custom expression using json_extract with case-normalized path logic."
+      },
+      {
+        "alias": "diff_case",
+        "input": "GET_IGNORE_CASE(OBJECT_CONSTRUCT('Key1', 1, 'key2', 2), 'key1')",
+        "source_result": "1",
+        "target_result": "Catalog Error",
+        "explanation": "Core case-insensitive lookup fails: sqlglot passes function name through unchanged, DuckDB rejects it."
+      },
+      {
+        "alias": "key_missing",
+        "input": "GET_IGNORE_CASE(OBJECT_CONSTRUCT('Key1', 1, 'key2', 2), 'missing')",
+        "source_result": "null",
+        "target_result": "Catalog Error",
+        "explanation": "Missing key should return NULL in Snowflake; DuckDB never reaches execution due to missing function."
+      },
+      {
+        "alias": "null_object",
+        "input": "GET_IGNORE_CASE(NULL, 'Key1')",
+        "source_result": "null",
+        "target_result": "Catalog Error",
+        "explanation": "NULL object input returns NULL in Snowflake; DuckDB never reaches execution."
+      },
+      {
+        "alias": "null_key",
+        "input": "GET_IGNORE_CASE(OBJECT_CONSTRUCT('Key1', 1), NULL)",
+        "source_result": "null",
+        "target_result": "Catalog Error",
+        "explanation": "NULL key returns NULL in Snowflake; DuckDB never reaches execution."
+      },
+      {
+        "alias": "nested_outer",
+        "input": "GET_IGNORE_CASE(PARSE_JSON('{\"Outer\": {\"inner\": 99}}'), 'outer')",
+        "source_result": "{\"inner\": 99}",
+        "target_result": "Catalog Error",
+        "explanation": "Nested object outer key retrieval (case-insensitive) works in Snowflake; DuckDB fails."
+      },
+      {
+        "alias": "parse_json_variant",
+        "input": "GET_IGNORE_CASE(PARSE_JSON('{\"Hello\": \"world\"}'), 'HELLO')",
+        "source_result": "\"world\"",
+        "target_result": "Catalog Error",
+        "explanation": "PARSE_JSON VARIANT access with uppercase key lookup fails in DuckDB transpilation."
+      },
+      {
+        "alias": "mixed_case",
+        "input": "GET_IGNORE_CASE(OBJECT_CONSTRUCT('Alpha', 10, 'BETA', 20, 'gamma', 30), 'ALPHA')",
+        "source_result": "10",
+        "target_result": "Catalog Error",
+        "explanation": "Mixed-case object key lookup; DuckDB Catalog Error prevents execution."
+      }
+    ]
+  },
+  "TO_CHAR": {
+    "semantic_status": "partially-equivalent",
+    "implementation_pending": true,
+    "last_run": "2026-05-07",
+    "counter_examples": [
+      {
+        "alias": "num_currency",
+        "input": "TO_CHAR(12345.67, '$999,999.00')",
+        "source_result": "  $12,345.67",
+        "target_result": "12345.67",
+        "explanation": "SQLGlot drops the numeric format string when targeting DuckDB, falling back to CAST(x AS TEXT). DuckDB has no SQL format model function equivalent to Snowflake's TO_CHAR numeric formatting, so the currency symbol and comma grouping are silently lost. This affects any workload that formats monetary values for display."
+      },
+      {
+        "alias": "num_comma",
+        "input": "TO_CHAR(12345.67, '999,999.99')",
+        "source_result": "  12,345.67",
+        "target_result": "12345.67",
+        "explanation": "SQLGlot drops the numeric format string when targeting DuckDB. DuckDB lacks a direct SQL numeric format model; printf/format functions exist but use C-style specifiers that cannot represent Snowflake's 9/0/comma group model. Comma grouping and padding spaces are lost."
+      },
+      {
+        "alias": "num_sign",
+        "input": "TO_CHAR(12345.67, 'S999,999.00')",
+        "source_result": " +12,345.67",
+        "target_result": "12345.67",
+        "explanation": "The S prefix in Snowflake's format model forces an explicit + or - sign prefix. SQLGlot drops the format string, producing a plain CAST that omits both the sign and comma grouping. Affects reports that require explicit positive sign display."
+      },
+      {
+        "alias": "num_neg",
+        "input": "TO_CHAR(-12345.67, '$999,999.00')",
+        "source_result": " -$12,345.67",
+        "target_result": "-12345.67",
+        "explanation": "Snowflake emits the negative sign before the currency symbol with spacing; the transpiled CAST gives the raw number. Currency symbol and comma grouping are dropped entirely."
+      },
+      {
+        "alias": "num_overflow",
+        "input": "TO_CHAR(9999999.99, '999,999.00')",
+        "source_result": " ###,###.##",
+        "target_result": "9999999.99",
+        "explanation": "Snowflake replaces digits with # when the value exceeds the format width, a documented overflow behavior. The transpiled CAST has no width constraint so the full number is returned, masking overflow conditions that real workloads rely on to detect format mismatches."
+      }
+    ]
+  },
+  "COUNT": {
+    "semantic_status": "semantically-equivalent",
+    "implementation_pending": false,
+    "last_run": "2026-05-07",
+    "counter_examples": [],
+    "notes": "All 7 cases match 100%: COUNT(*), COUNT(col), COUNT(DISTINCT col), COUNT(*) with all NULLs, COUNT(col) with all NULLs, COUNT(CASE WHEN ... THEN 1 END) conditional count, COUNT(DISTINCT col1, col2) multi-column. FILTER (WHERE ...) clause: source-SKIPPED (Snowflake does not support FILTER syntax); sqlglot transpiles it correctly to DuckDB FILTER(WHERE ...) when present in source SQL."
+  }
+}

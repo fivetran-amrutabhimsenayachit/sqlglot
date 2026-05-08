@@ -1,0 +1,46 @@
+{
+  "UPPER": {
+    "semantic_status": "semantically-equivalent",
+    "implementation_pending": false,
+    "last_run": "2026-05-08",
+    "execution_host": "postgres-local-as-redshift",
+    "counter_examples": [],
+    "skipped_cases": [
+      {
+        "alias": "utf8_str",
+        "input": "UPPER('caf\u00e9')",
+        "reason": "non-ASCII string outside stand-in safe range \u2014 requires real Redshift cluster"
+      }
+    ]
+  },
+  "LENGTH": {
+    "semantic_status": "partially-equivalent",
+    "implementation_pending": true,
+    "last_run": "2026-05-08",
+    "execution_host": "postgres-local-as-redshift",
+    "counter_examples": [
+      {
+        "alias": "trailing_spaces_char",
+        "input": "LENGTH(CAST('cat   ' AS CHAR(6)))",
+        "source_result": 3,
+        "target_result": 6,
+        "explanation": "Redshift (and Postgres) strip trailing spaces before computing LENGTH on CHAR(n) columns, returning 3 for 'cat   ' padded to CHAR(6). DuckDB transpiles CHAR(6) to TEXT(6) and does not strip trailing spaces, returning 6. This divergence affects workloads that rely on CHAR-typed columns with padding. For VARCHAR inputs both dialects agree."
+      }
+    ]
+  },
+  "SUBSTRING": {
+    "semantic_status": "partially-equivalent",
+    "implementation_pending": true,
+    "last_run": "2026-05-08",
+    "execution_host": "postgres-local-as-redshift",
+    "counter_examples": [
+      {
+        "alias": "start_neg",
+        "input": "SUBSTRING('caterpillar', -1, 4)",
+        "source_result": "ca",
+        "target_result": "r",
+        "explanation": "Redshift (and Postgres) with a negative start position treats start as 1 and adjusts the length to start+length-1 (i.e., -1+4-1=2 chars from position 1, yielding 'ca'). DuckDB interprets start=-1 as literally the second-to-last character, returning only 'r'. This divergence affects any workload that uses SUBSTRING with a negative start position, which is a documented Redshift feature."
+      }
+    ]
+  }
+}
