@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SEE — Migration Coverage Dashboard</title>
+  <style>
+    /* ── reset & tokens ── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:        #f0f4f8;
+      --surface:   #ffffff;
+      --surface2:  #f8fafc;
+      --border:    #e2e8f0;
+      --text:      #0f172a;
+      --text2:     #475569;
+      --text3:     #94a3b8;
+      --accent:    #6366f1;
+      --accent-bg: #eef2ff;
+      --nav-bg:    #0f172a;
+      --nav-text:  #e2e8f0;
+      --shadow:    0 1px 4px rgba(0,0,0,.07), 0 4px 16px rgba(0,0,0,.05);
+      --radius:    10px;
+      --mono:      "SFMono-Regular", "Cascadia Code", Menlo, monospace;
+    }
+    [data-theme="dark"] {
+      --bg:        #0d1117;
+      --surface:   #161b22;
+      --surface2:  #1c2128;
+      --border:    #30363d;
+      --text:      #e6edf3;
+      --text2:     #8b949e;
+      --text3:     #484f58;
+      --accent:    #818cf8;
+      --accent-bg: #1e1b4b;
+      --nav-bg:    #010409;
+      --nav-text:  #c9d1d9;
+      --shadow:    0 1px 4px rgba(0,0,0,.4), 0 4px 16px rgba(0,0,0,.3);
+    }
+
+    /* ── layout ── */
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: var(--bg); color: var(--text); line-height: 1.5; min-height: 100vh; }
+
+    nav {
+      background: var(--nav-bg); color: var(--nav-text);
+      padding: 0 2rem; height: 56px; display: flex; align-items: center;
+      justify-content: space-between; position: sticky; top: 0; z-index: 100;
+      border-bottom: 1px solid rgba(255,255,255,.06);
+    }
+    .nav-brand { display: flex; align-items: center; gap: .6rem; font-weight: 700; font-size: 1rem; letter-spacing: -.01em; }
+    .nav-brand .logo-chip {
+      background: var(--accent); color: #fff; border-radius: 6px;
+      padding: .15rem .4rem; font-size: .72rem; font-weight: 800; letter-spacing: .04em;
+    }
+    .nav-right { display: flex; align-items: center; gap: .75rem; }
+    .nav-generated { font-size: .72rem; color: var(--text3); }
+
+    .theme-btn {
+      background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12);
+      color: var(--nav-text); border-radius: 6px; padding: .3rem .65rem;
+      cursor: pointer; font-size: .8rem; transition: background .15s;
+    }
+    .theme-btn:hover { background: rgba(255,255,255,.15); }
+
+    main { max-width: 1200px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
+
+    /* ── dialect selector ── */
+    .dialect-bar {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 1.25rem 1.5rem;
+      margin-bottom: 1.75rem; box-shadow: var(--shadow);
+      display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap;
+    }
+    .dialect-bar label { font-size: .8rem; font-weight: 600; color: var(--text2);
+                          text-transform: uppercase; letter-spacing: .06em; }
+    .dialect-selects { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+    select {
+      appearance: none; background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 7px; padding: .45rem 2rem .45rem .75rem; font-size: .88rem;
+      color: var(--text); cursor: pointer; outline: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%236b7280' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right .6rem center;
+      transition: border-color .15s;
+    }
+    select:focus { border-color: var(--accent); }
+    .arrow-sep { font-size: 1.1rem; color: var(--text3); font-weight: 300; }
+    .swap-btn {
+      background: var(--accent-bg); border: 1px solid var(--accent);
+      color: var(--accent); border-radius: 7px; padding: .4rem .7rem;
+      cursor: pointer; font-size: .85rem; transition: background .15s;
+    }
+    .swap-btn:hover { background: var(--accent); color: #fff; }
+
+    /* ── hero row ── */
+    .hero { display: grid; grid-template-columns: 220px 1fr; gap: 1.5rem; margin-bottom: 1.75rem; }
+    @media (max-width: 700px) { .hero { grid-template-columns: 1fr; } }
+
+    .readiness-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); box-shadow: var(--shadow);
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; padding: 1.5rem 1rem; gap: .5rem;
+    }
+    .readiness-label { font-size: .75rem; font-weight: 700; text-transform: uppercase;
+                        letter-spacing: .08em; color: var(--text2); }
+    .donut-wrap { position: relative; width: 120px; height: 120px; }
+    .donut-wrap svg { width: 120px; height: 120px; transform: rotate(-90deg); }
+    .donut-score {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; transform: none;
+    }
+    .score-num { font-size: 1.9rem; font-weight: 800; letter-spacing: -.03em; color: var(--text); }
+    .score-sub { font-size: .7rem; color: var(--text3); margin-top: -.1rem; }
+    .readiness-note { font-size: .72rem; color: var(--text3); text-align: center; max-width: 180px; }
+
+    .stat-cards { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1rem; }
+    @media (max-width: 1000px) { .stat-cards { grid-template-columns: repeat(3, 1fr); } }
+    @media (max-width: 600px)  { .stat-cards { grid-template-columns: repeat(2, 1fr); } }
+    .stat-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); box-shadow: var(--shadow);
+      padding: 1.1rem 1.25rem; position: relative; overflow: hidden;
+    }
+    .stat-card::before {
+      content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+    }
+    .stat-num { font-size: 2rem; font-weight: 800; letter-spacing: -.04em; line-height: 1; }
+    .stat-label { font-size: .75rem; font-weight: 600; text-transform: uppercase;
+                   letter-spacing: .06em; color: var(--text2); margin-top: .3rem; }
+    .stat-pct { font-size: .8rem; color: var(--text3); margin-top: .15rem; }
+    .stat-bar { height: 3px; border-radius: 2px; margin-top: .6rem; background: var(--border); overflow: hidden; }
+    .stat-bar-fill { height: 100%; border-radius: 2px; transition: width .6s ease; }
+    .kpi-hint { font-size: .68rem; color: var(--text3); margin-top: .35rem; line-height: 1.3; }
+    .stat-card-clickable { cursor: pointer; transition: box-shadow .15s, transform .1s; }
+    .stat-card-clickable:hover { box-shadow: 0 4px 16px rgba(220,38,38,.15); transform: translateY(-1px); }
+
+    /* ── toolbar ── */
+    .toolbar {
+      display: flex; align-items: center; gap: .75rem; flex-wrap: wrap;
+      margin-bottom: 1rem;
+    }
+    .search-wrap { position: relative; flex: 1; min-width: 200px; }
+    .search-wrap input {
+      width: 100%; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 7px; padding: .45rem .75rem .45rem 2.2rem; font-size: .88rem;
+      color: var(--text); outline: none; transition: border-color .15s;
+    }
+    .search-wrap input:focus { border-color: var(--accent); }
+    .search-icon {
+      position: absolute; left: .65rem; top: 50%; transform: translateY(-50%);
+      color: var(--text3); pointer-events: none; font-size: .85rem;
+    }
+    .filter-pills { display: flex; gap: .4rem; flex-wrap: wrap; }
+    .filter-pill {
+      border: 1px solid var(--border); background: var(--surface);
+      color: var(--text2); border-radius: 9999px; padding: .3rem .75rem;
+      font-size: .78rem; font-weight: 600; cursor: pointer; transition: all .15s;
+      white-space: nowrap;
+    }
+    .filter-pill.active { color: #fff; border-color: transparent; }
+    .filter-pill[data-status="all"].active { background: var(--accent); }
+    .toolbar-right { display: flex; gap: .5rem; margin-left: auto; }
+    .icon-btn {
+      background: var(--surface); border: 1px solid var(--border);
+      color: var(--text2); border-radius: 7px; padding: .4rem .65rem;
+      cursor: pointer; font-size: .82rem; transition: background .15s; white-space: nowrap;
+    }
+    .icon-btn:hover { background: var(--surface2); color: var(--text); }
+
+    /* ── table ── */
+    .table-wrap {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden;
+    }
+    table { width: 100%; border-collapse: collapse; }
+    thead tr { background: var(--surface2); border-bottom: 1px solid var(--border); }
+    th {
+      padding: .65rem 1rem; text-align: left; font-size: .72rem; font-weight: 700;
+      text-transform: uppercase; letter-spacing: .07em; color: var(--text2);
+      cursor: pointer; user-select: none; white-space: nowrap;
+    }
+    th:hover { color: var(--text); }
+    th .sort-icon { margin-left: .3rem; opacity: .35; }
+    th.sorted .sort-icon { opacity: 1; color: var(--accent); }
+    .expand-all-btn {
+      margin-left: .6rem; background: var(--accent-bg); border: 1px solid var(--accent);
+      color: var(--accent); border-radius: 5px; padding: .18rem .55rem;
+      font-size: .7rem; font-weight: 600; cursor: pointer;
+      text-transform: none; letter-spacing: 0; transition: background .15s, color .15s;
+      vertical-align: middle;
+    }
+    .expand-all-btn:hover { background: var(--accent); color: #fff; }
+    .expand-all-btn.all-expanded { background: var(--accent); color: #fff; }
+    .fn-row td { padding: .7rem 1rem; border-top: 1px solid var(--border); vertical-align: middle; }
+    .fn-row { cursor: pointer; transition: background .1s; }
+    .fn-row:hover { background: var(--surface2); }
+    .fn-row.expanded { background: var(--surface2); }
+    .fn-name-cell { display: flex; align-items: center; gap: .5rem; }
+    .fn-name { font-family: var(--mono); font-size: .9rem; font-weight: 600; color: var(--text); }
+    .chevron { color: var(--text3); font-size: .7rem; transition: transform .2s; }
+    .fn-row.expanded .chevron { transform: rotate(90deg); color: var(--accent); }
+
+    .pill {
+      display: inline-flex; align-items: center; gap: .3rem;
+      padding: .22rem .65rem; border-radius: 9999px;
+      font-size: .75rem; font-weight: 700; white-space: nowrap;
+    }
+    .pill-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+
+    .badge { display: inline-block; padding: .18rem .5rem; border-radius: 5px;
+              font-size: .73rem; font-weight: 600; }
+    .badge-pending { background: #fef3c7; color: #92400e; }
+    .badge-ok      { background: #dcfce7; color: #166534; }
+    [data-theme="dark"] .badge-pending { background: #451a03; color: #fbbf24; }
+    [data-theme="dark"] .badge-ok      { background: #052e16; color: #4ade80; }
+
+    .ce-count { font-family: var(--mono); font-size: .82rem; }
+    .date-cell { font-size: .78rem; color: var(--text3); white-space: nowrap; }
+    .no-results { text-align: center; padding: 3rem; color: var(--text3); font-size: .9rem; }
+
+    /* ── detail panel ── */
+    .detail-row td {
+      padding: 0; border-top: none;
+      background: var(--bg);
+    }
+    .detail-inner {
+      padding: 1.25rem 1.5rem 1.5rem;
+      border-top: 2px solid var(--accent);
+      animation: slideDown .18s ease;
+    }
+    @keyframes slideDown { from { opacity:0; transform:translateY(-4px) } to { opacity:1; transform:none } }
+    .detail-notes {
+      font-size: .85rem; color: var(--text2); line-height: 1.7;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 7px; padding: .85rem 1.1rem; margin-bottom: 1rem;
+    }
+    .detail-section-title {
+      font-size: .72rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: .07em; color: var(--text3); margin-bottom: .6rem;
+    }
+    .ce-table { width: 100%; border-collapse: collapse; font-size: .82rem; border-radius: 7px; overflow: hidden; }
+    .ce-table th {
+      background: var(--surface2); padding: .45rem .75rem;
+      font-size: .7rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: .06em; color: var(--text2); cursor: default;
+    }
+    .ce-table td { padding: .5rem .75rem; border-top: 1px solid var(--border); vertical-align: top; }
+    .ce-table tr:hover td { background: var(--surface2); }
+    .ce-sql { font-family: var(--mono); word-break: break-all; max-width: 260px; }
+    .ce-result { font-family: var(--mono); color: var(--text2); }
+    .ce-error { color: #ef4444; font-family: var(--mono); font-size: .78rem; }
+    .ce-expl { color: var(--text2); max-width: 260px; line-height: 1.5; }
+    .copy-sql { background: none; border: none; cursor: pointer; color: var(--text3);
+                 font-size: .75rem; margin-left: .4rem; }
+    .copy-sql:hover { color: var(--accent); }
+
+    /* ── skipped cases ── */
+    .skipped-table { width: 100%; border-collapse: collapse; font-size: .82rem; border-radius: 7px; overflow: hidden; margin-top: .75rem; }
+    .skipped-table th {
+      background: #fefce8; padding: .45rem .75rem;
+      font-size: .7rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: .06em; color: #92400e; cursor: default;
+    }
+    [data-theme="dark"] .skipped-table th { background: #451a03; color: #fbbf24; }
+    .skipped-table td { padding: .5rem .75rem; border-top: 1px solid var(--border); vertical-align: top; }
+    .skipped-badge {
+      display: inline-block; padding: .15rem .5rem; border-radius: 5px;
+      font-size: .72rem; font-weight: 600;
+      background: #fef3c7; color: #92400e;
+    }
+    [data-theme="dark"] .skipped-badge { background: #451a03; color: #fbbf24; }
+
+    /* ── empty state ── */
+    .empty-pair { text-align:center; padding:3rem 1rem; color:var(--text3); }
+    .empty-pair h3 { font-size: 1rem; margin-bottom:.4rem; color:var(--text2); }
+  </style>
+</head>
+<body>
+
+<nav>
+  <div class="nav-brand">
+    <span class="logo-chip">SEE</span>
+    Migration Coverage Dashboard
+  </div>
+  <div class="nav-right">
+    <span class="nav-generated">Generated 2026-05-10 01:29 UTC</span>
+    <button class="theme-btn" id="themeToggle">🌙 Dark</button>
+  </div>
+</nav>
+
+<main>
+  <!-- Dialect selector -->
+  <div class="dialect-bar">
+    <label>Dialect pair</label>
+    <div class="dialect-selects">
+      <select id="srcSelect"></select>
+      <span class="arrow-sep">→</span>
+      <select id="dstSelect"></select>
+      <button class="swap-btn" id="swapBtn" title="Swap source and destination">⇄ Swap</button>
+    </div>
+  </div>
+
+  <!-- Hero: readiness score + stat cards -->
+  <div class="hero">
+    <div class="readiness-card">
+      <div class="readiness-label">Migration Readiness</div>
+      <div class="donut-wrap">
+        <svg viewBox="0 0 36 36">
+          <circle cx="18" cy="18" r="15.9" fill="none" stroke="var(--border)" stroke-width="3"/>
+          <circle id="donutArc" cx="18" cy="18" r="15.9" fill="none"
+                  stroke="#10b981" stroke-width="3"
+                  stroke-dasharray="0 100" stroke-linecap="round"
+                  style="transition: stroke-dasharray .6s ease, stroke .3s"/>
+        </svg>
+        <div class="donut-score">
+          <span class="score-num" id="scoreNum">—</span>
+          <span class="score-sub">/ 100</span>
+        </div>
+      </div>
+      <div class="readiness-note" id="readinessNote">Select a dialect pair to see the score.</div>
+    </div>
+    <div class="stat-cards" id="statCards"></div>
+  </div>
+
+  <!-- Toolbar -->
+  <div class="toolbar">
+    <div class="search-wrap">
+      <span class="search-icon">🔍</span>
+      <input type="text" id="searchInput" placeholder="Search functions…" autocomplete="off">
+    </div>
+    <div class="filter-pills" id="filterPills"></div>
+    <div class="toolbar-right">
+      <button class="icon-btn" id="exportBtn">⬇ Export CSV</button>
+      <button class="icon-btn" id="pendingToggle">🔧 Pending only</button>
+    </div>
+  </div>
+
+  <!-- Table -->
+  <div class="table-wrap">
+    <table id="fnTable">
+      <thead>
+        <tr>
+          <th data-col="name">
+            Function <span class="sort-icon">↕</span>
+            <button class="expand-all-btn" id="expandAllBtn" title="Expand all rows">⊞ Expand all</button>
+          </th>
+          <th data-col="status">Status <span class="sort-icon">↕</span></th>
+          <th data-col="pending">Implementation <span class="sort-icon">↕</span></th>
+          <th data-col="ce">Counter-examples <span class="sort-icon">↕</span></th>
+          <th data-col="last_run">Last run <span class="sort-icon">↕</span></th>
+        </tr>
+      </thead>
+      <tbody id="fnBody"></tbody>
+    </table>
+  </div>
+</main>
+
+<script>
+const REGISTRIES = {"redshift_to_duckdb": {"src": "Redshift", "dst": "DuckDB", "label": "Redshift \u2192 DuckDB", "rows": [{"name": "CHARINDEX", "status": "unknown", "pending": false, "last_run": "2026-05-08", "notes": "<strong>Transpilation:</strong> CHARINDEX(substr, str) \u2192 STRPOS(str, substr) with argument order reversal; 3-arg form (start_position) generates CASE+SUBSTRING expression<br><strong>Execution note:</strong> CHARINDEX is a Redshift/TSQL extension not available in local Postgres stand-in. All source cases skipped. DuckDB results collected. Analytical assessment: sqlglot correctly transpiles CHARINDEX(substr, str) to STRPOS(str, substr) with argument reversal. Both functions are 1-based, return 0 when not found, return NULL for NULL inputs. Requires real Redshift cluster for authoritative verdict.<br>CHARINDEX is not available in local Postgres stand-in (Redshift/TSQL-specific). DuckDB STRPOS results collected. Transpilation argument reversal is correct. Verdict requires real Redshift cluster execution to confirm.", "counter_examples": [], "skipped_cases": [{"alias": "ci_basic_found", "input": "CHARINDEX('fish', 'dogfish')", "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"}, {"alias": "ci_not_found", "input": "CHARINDEX('fish', 'dog')", "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"}, {"alias": "ci_empty_substr", "input": "CHARINDEX('\\, 'dogfish')", "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"}, {"alias": "ci_null_substr", "input": "CHARINDEX(NULL, 'dogfish')", "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"}, {"alias": "ci_null_str", "input": "CHARINDEX('fish', NULL)", "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"}, {"alias": "ci_empty_str", "input": "CHARINDEX('x', '')", "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"}, {"alias": "ci_full_match", "input": "CHARINDEX('dogfish', 'dogfish')", "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"}, {"alias": "ci_first_char", "input": "CHARINDEX('d', 'dogfish')", "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"}, {"alias": "ci_last_char", "input": "CHARINDEX('h', 'dogfish')", "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"}, {"alias": "ci_multichar", "input": "CHARINDEX('og', 'dogfish')", "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"}, {"alias": "ci_first_of_multiple", "input": "CHARINDEX('fish', 'fishfish')", "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"}, {"alias": "ci_case_mismatch", "input": "CHARINDEX('FISH', 'dogfish')", "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"}]}, {"name": "LENGTH", "status": "partially-equivalent", "pending": true, "last_run": "2026-05-08", "notes": "<strong>Transpilation:</strong> LENGTH unchanged; CHAR(n) cast transpiled to TEXT(n) in DuckDB", "counter_examples": [{"alias": "len_char_trailing", "input": "LENGTH(CAST('cat   ' AS CHAR(6)))", "source_result": 3, "target_result": 6, "explanation": "Redshift LENGTH on CHAR(n) strips trailing pad spaces before computing length (returns 3 for 'cat   ' in CHAR(6)). DuckDB maps CHAR(n) to TEXT/VARCHAR and preserves trailing spaces, so it counts all 6 characters."}, {"alias": "char_padded_eq", "input": "CAST(CAST('john.doe' AS CHAR(20)) = 'john.doe            ' AS INTEGER)", "source_result": 1, "target_result": 0, "explanation": "Redshift CHAR(n) equality comparison uses blank-padded comparison semantics (BPCHAR), so 'john.doe' cast to CHAR(20) equals 'john.doe            '. DuckDB treats CHAR(n) as TEXT and uses exact string comparison, so the padded and unpadded strings are not equal."}], "skipped_cases": []}, {"name": "LOWER", "status": "semantically-equivalent", "pending": false, "last_run": "2026-05-09", "notes": "<strong>Transpilation:</strong> LOWER(string) \u2014 pass-through (unchanged)<br>6/6 test cases match. Coverage: ASCII lowercase conversion, short string, empty string, NULL input, already-lowercase string, alphanumeric mixed case. Non-ASCII (accented, multibyte) inputs are skipped on the Postgres stand-in \u2014 Postgres C locale does not case-fold extended Latin, so those inputs would not faithfully represent Redshift behavior.", "counter_examples": [], "skipped_cases": [{"alias": "lower_utf8", "input": "LOWER('CAF\u00c9')", "reason": "Non-ASCII UTF-8 input \u2014 Postgres C locale does not case-fold extended Latin; Redshift natively case-folds UTF-8. Stand-in result would not reflect real Redshift behavior."}, {"alias": "lower_german", "input": "LOWER('STRA\u00dfE')", "reason": "Non-ASCII UTF-8 input (German uppercase \u00df) \u2014 Postgres C locale does not case-fold extended Latin; Redshift natively case-folds UTF-8. Stand-in result would not reflect real Redshift behavior."}]}, {"name": "REPLACE", "status": "semantically-equivalent", "pending": false, "last_run": "2026-05-08", "notes": "", "counter_examples": [], "skipped_cases": []}, {"name": "SPLIT_PART", "status": "semantically-equivalent", "pending": false, "last_run": "2026-05-08", "notes": "", "counter_examples": [], "skipped_cases": [{"alias": "field_zero", "input": "SPLIT_PART('a@b@c', '@', 0)", "reason": "field=0 raises error on Postgres stand-in, would abort batch; requires real Redshift cluster"}, {"alias": "field_negative", "input": "SPLIT_PART('a@b@c', '@', -1)", "reason": "field<0 raises error on Postgres stand-in; requires real Redshift cluster"}, {"alias": "empty_delimiter", "input": "SPLIT_PART('a@b@c', '', 1)", "reason": "empty delimiter raises error on Postgres; Redshift behavior unknown \u2014 requires real cluster"}]}, {"name": "TO_CHAR", "status": "not-equivalent", "pending": true, "last_run": "2026-05-09", "notes": "<strong>Transpilation:</strong> TO_CHAR(numeric, format) \u2192 STRFTIME(numeric, format) \u2014 INCORRECT: SQLGlot routes numeric TO_CHAR to the datetime STRFTIME function, which does not accept numeric arguments in DuckDB", "counter_examples": [{"alias": "tochar_basic", "input": "TO_CHAR(12345.67, '999,999.99')", "source_result": "  12,345.67", "target_result": "ERROR: No function matches strftime(DECIMAL, STRING_LITERAL)", "explanation": "Redshift TO_CHAR formats numeric values using Postgres-style format patterns (9 = digit, comma = thousands separator, period = decimal point). SQLGlot transpiles numeric TO_CHAR to DuckDB STRFTIME, which is a datetime formatter only \u2014 it has no numeric overload. DuckDB has no built-in equivalent to numeric TO_CHAR, so all numeric formatting queries will fail on the target."}, {"alias": "tochar_zero", "input": "TO_CHAR(0, '999,999.99')", "source_result": "        .00", "target_result": "ERROR: No function matches strftime(INTEGER, STRING_LITERAL)", "explanation": "Same root cause as tochar_basic \u2014 STRFTIME does not accept integer arguments. Zero is a valid numeric input to Redshift TO_CHAR; no DuckDB equivalent exists."}, {"alias": "tochar_negative", "input": "TO_CHAR(-125.8, '999.99')", "source_result": "-125.80", "target_result": "ERROR: No function matches strftime(DECIMAL, STRING_LITERAL)", "explanation": "Negative numeric formatting works in Redshift TO_CHAR. SQLGlot STRFTIME transpilation fails for the same reason \u2014 DuckDB STRFTIME is datetime-only."}, {"alias": "tochar_null_val", "input": "TO_CHAR(NULL::NUMERIC, '999,999.99')", "source_result": null, "target_result": "ERROR: No function matches strftime(INTEGER, STRING_LITERAL)", "explanation": "NULL numeric input returns NULL in Redshift TO_CHAR. Cannot be verified in DuckDB due to the broken STRFTIME transpilation."}, {"alias": "tochar_decimal_sep", "input": "TO_CHAR(125.8, '999D99')", "source_result": " 125.80", "target_result": "ERROR: No function matches strftime(DECIMAL, STRING_LITERAL)", "explanation": "Redshift supports D as the locale-aware decimal separator in format patterns. SQLGlot also corrupts this pattern when converting to STRFTIME format \u2014 D is interpreted as a strftime directive and replaced with %u, further breaking the output format string."}, {"alias": "tochar_large", "input": "TO_CHAR(1000000, '9,999,999')", "source_result": " 1,000,000", "target_result": "ERROR: No function matches strftime(INTEGER, STRING_LITERAL)", "explanation": "Large integer formatting fails for the same reason. There is no numeric-to-formatted-string function in DuckDB that accepts Postgres-style format patterns."}], "skipped_cases": []}, {"name": "UPPER", "status": "semantically-equivalent", "pending": false, "last_run": "2026-05-08", "notes": "", "counter_examples": [], "skipped_cases": [{"alias": "upper_unicode", "input": "UPPER('caf\u00e9')", "reason": "Non-ASCII UTF-8 input \u2014 Postgres C locale does not case-fold extended Latin; Redshift natively case-folds UTF-8. Stand-in result would not reflect real Redshift behavior."}, {"alias": "upper_german", "input": "UPPER('stra\u00dfe')", "reason": "Non-ASCII UTF-8 input (German \u00df) \u2014 Postgres C locale does not case-fold extended Latin; Redshift natively case-folds UTF-8. Stand-in result would not reflect real Redshift behavior."}]}]}, "snowflake_to_duckdb": {"src": "Snowflake", "dst": "DuckDB", "label": "Snowflake \u2192 DuckDB", "rows": [{"name": "COUNT", "status": "semantically-equivalent", "pending": false, "last_run": "2026-05-07", "notes": "All 7 cases match 100%: COUNT(*), COUNT(col), COUNT(DISTINCT col), COUNT(*) with all NULLs, COUNT(col) with all NULLs, COUNT(CASE WHEN ... THEN 1 END) conditional count, COUNT(DISTINCT col1, col2) multi-column. FILTER (WHERE ...) clause: source-SKIPPED (Snowflake does not support FILTER syntax); sqlglot transpiles it correctly to DuckDB FILTER(WHERE ...) when present in source SQL.", "counter_examples": [], "skipped_cases": []}, {"name": "DATEADD", "status": "semantically-equivalent", "pending": false, "last_run": "2026-05-07", "notes": "21/21 test cases produce semantically equivalent calendar/temporal values. Coverage: all units (year/quarter/month/week/day/hour/minute/second/millisecond/microsecond), month-end snapping (Jan 31 + 1 month \u2192 Feb 29/28), leap-year handling, negative intervals, zero, NULL in each arg position, large values. Type-level note: DuckDB DATE+INTERVAL returns TIMESTAMP (not DATE) for day-or-larger units \u2014 calendar values match but downstream column type differs. SQLGlot could optionally wrap the result in CAST(... AS DATE) when input is DATE.", "counter_examples": [], "skipped_cases": []}, {"name": "GET_IGNORE_CASE", "status": "not-equivalent", "pending": true, "last_run": "2026-05-07", "notes": "", "counter_examples": [{"alias": "same_case", "input": "GET_IGNORE_CASE(OBJECT_CONSTRUCT('Key1', 1, 'key2', 2), 'Key1')", "source_result": "1", "target_result": "Catalog Error: Scalar Function with name get_ignore_case does not exist", "explanation": "sqlglot emits GET_IGNORE_CASE verbatim; DuckDB has no such function. Snowflake GET_IGNORE_CASE is a VARIANT/OBJECT case-insensitive key accessor with no direct DuckDB equivalent. All 8 test cases fail. A transpilation fix would require mapping to a custom expression using json_extract with case-normalized path logic."}, {"alias": "diff_case", "input": "GET_IGNORE_CASE(OBJECT_CONSTRUCT('Key1', 1, 'key2', 2), 'key1')", "source_result": "1", "target_result": "Catalog Error", "explanation": "Core case-insensitive lookup fails: sqlglot passes function name through unchanged, DuckDB rejects it."}, {"alias": "key_missing", "input": "GET_IGNORE_CASE(OBJECT_CONSTRUCT('Key1', 1, 'key2', 2), 'missing')", "source_result": "null", "target_result": "Catalog Error", "explanation": "Missing key should return NULL in Snowflake; DuckDB never reaches execution due to missing function."}, {"alias": "null_object", "input": "GET_IGNORE_CASE(NULL, 'Key1')", "source_result": "null", "target_result": "Catalog Error", "explanation": "NULL object input returns NULL in Snowflake; DuckDB never reaches execution."}, {"alias": "null_key", "input": "GET_IGNORE_CASE(OBJECT_CONSTRUCT('Key1', 1), NULL)", "source_result": "null", "target_result": "Catalog Error", "explanation": "NULL key returns NULL in Snowflake; DuckDB never reaches execution."}, {"alias": "nested_outer", "input": "GET_IGNORE_CASE(PARSE_JSON('{\"Outer\": {\"inner\": 99}}'), 'outer')", "source_result": "{\"inner\": 99}", "target_result": "Catalog Error", "explanation": "Nested object outer key retrieval (case-insensitive) works in Snowflake; DuckDB fails."}, {"alias": "parse_json_variant", "input": "GET_IGNORE_CASE(PARSE_JSON('{\"Hello\": \"world\"}'), 'HELLO')", "source_result": "\"world\"", "target_result": "Catalog Error", "explanation": "PARSE_JSON VARIANT access with uppercase key lookup fails in DuckDB transpilation."}, {"alias": "mixed_case", "input": "GET_IGNORE_CASE(OBJECT_CONSTRUCT('Alpha', 10, 'BETA', 20, 'gamma', 30), 'ALPHA')", "source_result": "10", "target_result": "Catalog Error", "explanation": "Mixed-case object key lookup; DuckDB Catalog Error prevents execution."}], "skipped_cases": []}, {"name": "TO_CHAR", "status": "partially-equivalent", "pending": true, "last_run": "2026-05-07", "notes": "", "counter_examples": [{"alias": "num_currency", "input": "TO_CHAR(12345.67, '$999,999.00')", "source_result": "  $12,345.67", "target_result": "12345.67", "explanation": "SQLGlot drops the numeric format string when targeting DuckDB, falling back to CAST(x AS TEXT). DuckDB has no SQL format model function equivalent to Snowflake's TO_CHAR numeric formatting, so the currency symbol and comma grouping are silently lost. This affects any workload that formats monetary values for display."}, {"alias": "num_comma", "input": "TO_CHAR(12345.67, '999,999.99')", "source_result": "  12,345.67", "target_result": "12345.67", "explanation": "SQLGlot drops the numeric format string when targeting DuckDB. DuckDB lacks a direct SQL numeric format model; printf/format functions exist but use C-style specifiers that cannot represent Snowflake's 9/0/comma group model. Comma grouping and padding spaces are lost."}, {"alias": "num_sign", "input": "TO_CHAR(12345.67, 'S999,999.00')", "source_result": " +12,345.67", "target_result": "12345.67", "explanation": "The S prefix in Snowflake's format model forces an explicit + or - sign prefix. SQLGlot drops the format string, producing a plain CAST that omits both the sign and comma grouping. Affects reports that require explicit positive sign display."}, {"alias": "num_neg", "input": "TO_CHAR(-12345.67, '$999,999.00')", "source_result": " -$12,345.67", "target_result": "-12345.67", "explanation": "Snowflake emits the negative sign before the currency symbol with spacing; the transpiled CAST gives the raw number. Currency symbol and comma grouping are dropped entirely."}, {"alias": "num_overflow", "input": "TO_CHAR(9999999.99, '999,999.00')", "source_result": " ###,###.##", "target_result": "9999999.99", "explanation": "Snowflake replaces digits with # when the value exceeds the format width, a documented overflow behavior. The transpiled CAST has no width constraint so the full number is returned, masking overflow conditions that real workloads rely on to detect format mismatches."}], "skipped_cases": []}]}};
+const STATUS_META = {"semantically-equivalent": {"label": "Equivalent", "color": "#10b981", "dark": "#34d399"}, "partially-equivalent": {"label": "Partial", "color": "#f59e0b", "dark": "#fbbf24"}, "not-equivalent": {"label": "Not Equivalent", "color": "#ef4444", "dark": "#f87171"}, "unknown": {"label": "Unknown", "color": "#6b7280", "dark": "#9ca3af"}};
+
+const STATUS_ORDER = ["semantically-equivalent","partially-equivalent","not-equivalent","unknown"];
+
+// ── state ──
+let currentKey  = "redshift_to_duckdb";
+let filterStatus = "all";
+let searchText   = "";
+let sortCol      = "status";
+let sortAsc      = true;
+let pendingOnly  = false;
+let expandedRows = new Set();
+
+// ── DOM refs ──
+const srcSelect    = document.getElementById("srcSelect");
+const dstSelect    = document.getElementById("dstSelect");
+const swapBtn      = document.getElementById("swapBtn");
+const searchInput  = document.getElementById("searchInput");
+const filterPills  = document.getElementById("filterPills");
+const fnBody       = document.getElementById("fnBody");
+const statCards    = document.getElementById("statCards");
+const scoreNum     = document.getElementById("scoreNum");
+const donutArc     = document.getElementById("donutArc");
+const readinessNote = document.getElementById("readinessNote");
+const exportBtn    = document.getElementById("exportBtn");
+const pendingToggle = document.getElementById("pendingToggle");
+const themeToggle  = document.getElementById("themeToggle");
+
+// ── populate dialect selects ──
+function buildDialectSelects() {
+  const sources = [...new Set(Object.values(REGISTRIES).map(r => r.src))];
+  const dests   = [...new Set(Object.values(REGISTRIES).map(r => r.dst))];
+  sources.forEach(s => {
+    const o = document.createElement("option"); o.value = s; o.textContent = s;
+    srcSelect.appendChild(o);
+  });
+  dests.forEach(d => {
+    const o = document.createElement("option"); o.value = d; o.textContent = d;
+    dstSelect.appendChild(o);
+  });
+  // set initial values
+  const initial = REGISTRIES[currentKey];
+  if (initial) { srcSelect.value = initial.src; dstSelect.value = initial.dst; }
+}
+
+function keyFromSelects() {
+  const src = srcSelect.value; const dst = dstSelect.value;
+  return Object.entries(REGISTRIES).find(([,r]) => r.src === src && r.dst === dst)?.[0] ?? null;
+}
+
+function resetFilters() {
+  filterStatus = "all";
+  searchText = "";
+  pendingOnly = false;
+  searchInput.value = "";
+  pendingToggle.style.background = "";
+  pendingToggle.style.borderColor = "";
+  pendingToggle.style.color = "";
+}
+
+function onDialectChange() {
+  const key = keyFromSelects();
+  if (key) { currentKey = key; expandedRows.clear(); resetFilters(); render(); }
+}
+
+srcSelect.addEventListener("change", onDialectChange);
+dstSelect.addEventListener("change", onDialectChange);
+swapBtn.addEventListener("click", () => {
+  const s = srcSelect.value, d = dstSelect.value;
+  // Check if the reversed pair exists in the registry before swapping
+  const reversedKey = Object.entries(REGISTRIES).find(([,r]) => r.src === d && r.dst === s)?.[0];
+  if (reversedKey) {
+    srcSelect.value = d; dstSelect.value = s;
+    onDialectChange();
+  } else {
+    swapBtn.textContent = "No reverse pair";
+    swapBtn.style.borderColor = "#ef4444";
+    swapBtn.style.color = "#ef4444";
+    setTimeout(() => {
+      swapBtn.textContent = "⇄ Swap";
+      swapBtn.style.borderColor = "";
+      swapBtn.style.color = "";
+    }, 1800);
+  }
+});
+
+// ── filter pills ──
+function buildFilterPills() {
+  filterPills.innerHTML = "";
+  const all = document.createElement("button");
+  all.className = "filter-pill" + (filterStatus === "all" ? " active" : "");
+  all.dataset.status = "all";
+  all.textContent = "All";
+  all.style.setProperty("--pill-color", "var(--accent)");
+  if (filterStatus === "all") all.style.background = "var(--accent)";
+  all.addEventListener("click", () => { resetFilters(); buildFilterPills(); renderTable(); });
+  filterPills.appendChild(all);
+
+  STATUS_ORDER.forEach(s => {
+    const m = STATUS_META[s];
+    const btn = document.createElement("button");
+    btn.className = "filter-pill" + (filterStatus === s ? " active" : "");
+    btn.dataset.status = s;
+    btn.textContent = m.label;
+    if (filterStatus === s) btn.style.background = m.color;
+    btn.style.borderColor = filterStatus === s ? "transparent" : m.color;
+    btn.style.color = filterStatus === s ? "#fff" : m.color;
+    btn.addEventListener("click", () => { filterStatus = s; buildFilterPills(); renderTable(); });
+    filterPills.appendChild(btn);
+  });
+}
+
+// ── score & cards ──
+function renderHero(rows) {
+  const counts = Object.fromEntries(STATUS_ORDER.map(s => [s, 0]));
+  rows.forEach(r => { if (counts[r.status] !== undefined) counts[r.status]++; });
+  const total = rows.length || 1;
+
+  // readiness score: equivalent=100, partial=50, not=0, unknown=0
+  const score = Math.round(
+    ((counts["semantically-equivalent"] * 100 + counts["partially-equivalent"] * 50) / total)
+  );
+  scoreNum.textContent = score;
+  const color = score >= 75 ? "#10b981" : score >= 40 ? "#f59e0b" : "#ef4444";
+  donutArc.setAttribute("stroke", color);
+  donutArc.setAttribute("stroke-dasharray", `${(score / 100 * 100).toFixed(1)} 100`);
+  readinessNote.textContent = score >= 80 ? "High confidence — safe to migrate." :
+                              score >= 50 ? "Moderate — review diverging functions." :
+                                            "Low — significant gaps remain.";
+
+  statCards.innerHTML = "";
+  const totalCard = document.createElement("div");
+  totalCard.className = "stat-card";
+  totalCard.style.cssText = "--c:#6366f1";
+  totalCard.innerHTML = `<div class="stat-num">${rows.length}</div><div class="stat-label">Functions checked</div><div class="stat-bar"><div class="stat-bar-fill" style="width:100%;background:#6366f1"></div></div>`;
+  statCards.appendChild(totalCard);
+
+  STATUS_ORDER.filter(s => s !== "unknown").forEach(s => {
+    const m = STATUS_META[s]; const n = counts[s];
+    const pct = Math.round(n / total * 100);
+    const card = document.createElement("div");
+    card.className = "stat-card";
+    card.innerHTML = `
+      <div class="stat-num" style="color:${m.color}">${n}</div>
+      <div class="stat-label">${m.label}</div>
+      <div class="stat-pct">${pct}%</div>
+      <div class="stat-bar"><div class="stat-bar-fill" style="width:${pct}%;background:${m.color}"></div></div>`;
+    card.style.setProperty("--c", m.color);
+    card.style.cssText += `;border-top:3px solid ${m.color}`;
+    statCards.appendChild(card);
+  });
+
+  // ── KPI: blocked functions ──
+  const blocked = rows.filter(r => r.status === "not-equivalent" && r.pending).length;
+  const blockedCard = document.createElement("div");
+  blockedCard.className = "stat-card stat-card-clickable";
+  blockedCard.style.cssText = "border-top:3px solid #dc2626";
+  blockedCard.title = "Click to see blocked functions";
+  blockedCard.innerHTML = `
+    <div class="stat-num" style="color:#dc2626">${blocked}</div>
+    <div class="stat-label">Blocked</div>
+    <div class="stat-pct" style="color:#dc2626;font-weight:600">${blocked ? "Fix required — click to view" : "None ✓"}</div>
+    <div class="kpi-hint">not-equivalent + fix pending</div>`;
+  blockedCard.addEventListener("click", () => {
+    if (!blocked) return;
+    filterStatus = "not-equivalent";
+    pendingOnly = true;
+    pendingToggle.style.background = "var(--accent-bg)";
+    pendingToggle.style.borderColor = "var(--accent)";
+    pendingToggle.style.color = "var(--accent)";
+    buildFilterPills();
+    renderTable();
+    document.querySelector(".table-wrap").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  statCards.appendChild(blockedCard);
+
+  // ── KPI: data age distribution ──
+  const now = Date.now();
+  let ageFresh = 0, ageWeek = 0, ageStale = 0;
+  rows.forEach(r => {
+    if (!r.last_run) { ageStale++; return; }
+    const days = Math.floor((now - new Date(r.last_run).getTime()) / 86400000);
+    if (days === 0) ageFresh++;
+    else if (days <= 7) ageWeek++;
+    else ageStale++;
+  });
+  const ageColor = ageStale > 0 ? "#f59e0b" : "#10b981";
+  const ageCard = document.createElement("div");
+  ageCard.className = "stat-card";
+  ageCard.style.cssText = `border-top:3px solid ${ageColor}`;
+  ageCard.innerHTML = `
+    <div class="stat-label">Data Age</div>
+    <div style="margin-top:.4rem;font-size:.82rem;display:flex;flex-direction:column;gap:.2rem">
+      <div><span style="font-weight:700;color:#10b981">${ageFresh}</span> <span style="color:var(--text3)">today</span></div>
+      <div><span style="font-weight:700;color:#6366f1">${ageWeek}</span> <span style="color:var(--text3)">1–7 days</span></div>
+      <div><span style="font-weight:700;color:#f59e0b">${ageStale}</span> <span style="color:var(--text3)">&gt;7 days / unknown</span></div>
+    </div>
+    <div class="kpi-hint" style="margin-top:.4rem">${ageStale > 0 ? "Some results may be stale — consider re-running." : "All results are current."}</div>`;
+  statCards.appendChild(ageCard);
+}
+
+// ── table ──
+function pillHTML(status) {
+  const m = STATUS_META[status] ?? { label: status, color: "#6b7280" };
+  const isDark = document.documentElement.dataset.theme === "dark";
+  const c = isDark && m.dark ? m.dark : m.color;
+  return `<span class="pill" style="background:${c}22;color:${c};border:1px solid ${c}44">
+            <span class="pill-dot" style="background:${c}"></span>${m.label}</span>`;
+}
+
+function badgeHTML(pending) {
+  return pending ? `<span class="badge badge-pending">Fix pending</span>`
+                 : `<span class="badge badge-ok">Implemented</span>`;
+}
+
+function isError(s) { const t = String(s ?? ""); return t.includes("Error") || t.includes("error"); }
+
+function ceRowHTML(ex) {
+  const src = isError(ex.source_result)
+    ? `<span class="ce-error">${ex.source_result}</span>`
+    : `<span class="ce-result">${ex.source_result ?? "—"}</span>`;
+  const tgt = isError(ex.target_result)
+    ? `<span class="ce-error">${ex.target_result}</span>`
+    : `<span class="ce-result">${ex.target_result ?? "—"}</span>`;
+  const input = (ex.input || "").replace(/</g,"&lt;");
+  return `<tr>
+    <td><span class="ce-sql">${input}</span>
+        <button class="copy-sql" title="Copy SQL" onclick="copySql(this,'${encodeURIComponent(ex.input || "")}')">⧉</button></td>
+    <td>${src}</td><td>${tgt}</td>
+    <td class="ce-expl">${ex.explanation || ""}</td>
+  </tr>`;
+}
+
+function skippedRowHTML(sk) {
+  const input = (sk.input || "").replace(/</g,"&lt;");
+  return `<tr>
+    <td><span class="ce-sql">${input}</span>
+        <button class="copy-sql" title="Copy SQL" onclick="copySql(this,'${encodeURIComponent(sk.input || "")}')">⧉</button></td>
+    <td class="ce-expl">${sk.reason || ""}</td>
+  </tr>`;
+}
+
+function detailHTML(row) {
+  const notes = row.notes
+    ? `<div class="detail-notes">${row.notes}</div>` : "";
+  const ces = row.counter_examples.length ? `
+    <div class="detail-section-title">Counter-examples (${row.counter_examples.length})</div>
+    <table class="ce-table">
+      <thead><tr><th>Input SQL</th><th>Source result</th><th>Target result</th><th>Explanation</th></tr></thead>
+      <tbody>${row.counter_examples.map(ceRowHTML).join("")}</tbody>
+    </table>` : "";
+  const skipped = row.skipped_cases && row.skipped_cases.length ? `
+    <div class="detail-section-title" style="margin-top:1rem">
+      Skipped cases (${row.skipped_cases.length})
+      <span class="skipped-badge" style="margin-left:.5rem;font-size:.68rem;text-transform:none;letter-spacing:0">stand-in limitations</span>
+    </div>
+    <table class="skipped-table">
+      <thead><tr><th>Input SQL</th><th>Reason skipped</th></tr></thead>
+      <tbody>${row.skipped_cases.map(skippedRowHTML).join("")}</tbody>
+    </table>` : "";
+  return `<tr class="detail-row"><td colspan="5"><div class="detail-inner">${notes}${ces}${skipped}</div></td></tr>`;
+}
+
+function getRows() {
+  const reg = REGISTRIES[currentKey];
+  if (!reg) return [];
+  return reg.rows;
+}
+
+function filteredSorted() {
+  let rows = getRows();
+  if (searchText)   rows = rows.filter(r => r.name.toLowerCase().includes(searchText));
+  if (filterStatus !== "all") rows = rows.filter(r => r.status === filterStatus);
+  if (pendingOnly)  rows = rows.filter(r => r.pending);
+
+  rows = [...rows].sort((a, b) => {
+    let av, bv;
+    if (sortCol === "name")    { av = a.name; bv = b.name; }
+    else if (sortCol === "status") { av = STATUS_ORDER.indexOf(a.status); bv = STATUS_ORDER.indexOf(b.status); }
+    else if (sortCol === "pending") { av = a.pending ? 1 : 0; bv = b.pending ? 1 : 0; }
+    else if (sortCol === "ce") { av = a.counter_examples.length; bv = b.counter_examples.length; }
+    else if (sortCol === "last_run") { av = a.last_run; bv = b.last_run; }
+    if (av < bv) return sortAsc ? -1 : 1;
+    if (av > bv) return sortAsc ?  1 : -1;
+    return 0;
+  });
+  return rows;
+}
+
+function renderTable() {
+  const rows = filteredSorted();
+  if (!rows.length) {
+    fnBody.innerHTML = `<tr><td colspan="5" class="no-results">No functions match your filters.</td></tr>`;
+    return;
+  }
+  fnBody.innerHTML = rows.map(r => {
+    const expanded = expandedRows.has(r.name);
+    const hasDetail = r.notes || r.counter_examples.length || (r.skipped_cases && r.skipped_cases.length);
+    const chevron = hasDetail ? `<span class="chevron">▶</span>` : `<span class="chevron" style="opacity:0">▶</span>`;
+    const main = `<tr class="fn-row${expanded ? " expanded" : ""}" data-fn="${r.name}">
+      <td><div class="fn-name-cell">${chevron}<span class="fn-name">${r.name}</span></div></td>
+      <td>${pillHTML(r.status)}</td>
+      <td>${badgeHTML(r.pending)}</td>
+      <td class="ce-count">${r.counter_examples.length || "—"}</td>
+      <td class="date-cell">${r.last_run || "—"}</td>
+    </tr>`;
+    return main + (expanded && hasDetail ? detailHTML(r) : "");
+  }).join("");
+
+  // row click
+  fnBody.querySelectorAll(".fn-row").forEach(tr => {
+    tr.addEventListener("click", () => {
+      const name = tr.dataset.fn;
+      const row = getRows().find(r => r.name === name);
+      if (!row || (!row.notes && !row.counter_examples.length && !(row.skipped_cases && row.skipped_cases.length))) return;
+      if (expandedRows.has(name)) expandedRows.delete(name);
+      else expandedRows.add(name);
+      renderTable();
+    });
+  });
+
+  syncExpandAllBtn();
+}
+
+function render() {
+  const rows = getRows();
+  renderHero(rows);
+  buildFilterPills();
+  renderTable();
+}
+
+// ── expand / collapse all ──
+function expandableRows() {
+  return filteredSorted().filter(r =>
+    r.notes || r.counter_examples.length || (r.skipped_cases && r.skipped_cases.length)
+  );
+}
+
+function syncExpandAllBtn() {
+  const btn = document.getElementById("expandAllBtn");
+  if (!btn) return;
+  const expandable = expandableRows();
+  const allExpanded = expandable.length > 0 && expandable.every(r => expandedRows.has(r.name));
+  btn.textContent = allExpanded ? "⊟ Collapse all" : "⊞ Expand all";
+  btn.classList.toggle("all-expanded", allExpanded);
+}
+
+document.getElementById("expandAllBtn").addEventListener("click", (e) => {
+  e.stopPropagation(); // don't trigger column sort
+  const expandable = expandableRows();
+  const allExpanded = expandable.every(r => expandedRows.has(r.name));
+  if (allExpanded) {
+    expandable.forEach(r => expandedRows.delete(r.name));
+  } else {
+    expandable.forEach(r => expandedRows.add(r.name));
+  }
+  renderTable();
+  syncExpandAllBtn();
+});
+
+// ── sort ──
+document.getElementById("fnTable").querySelectorAll("th[data-col]").forEach(th => {
+  th.addEventListener("click", () => {
+    const col = th.dataset.col;
+    if (sortCol === col) sortAsc = !sortAsc;
+    else { sortCol = col; sortAsc = true; }
+    document.querySelectorAll("th[data-col]").forEach(t => t.classList.remove("sorted"));
+    th.classList.add("sorted");
+    th.querySelector(".sort-icon").textContent = sortAsc ? "↑" : "↓";
+    renderTable();
+  });
+});
+
+// ── search ──
+searchInput.addEventListener("input", () => { searchText = searchInput.value.toLowerCase().trim(); renderTable(); });
+
+// ── pending filter ──
+pendingToggle.addEventListener("click", () => {
+  pendingOnly = !pendingOnly;
+  pendingToggle.style.background = pendingOnly ? "var(--accent-bg)" : "";
+  pendingToggle.style.borderColor = pendingOnly ? "var(--accent)" : "";
+  pendingToggle.style.color = pendingOnly ? "var(--accent)" : "";
+  renderTable();
+});
+
+// ── export CSV ──
+exportBtn.addEventListener("click", () => {
+  const rows = filteredSorted();
+  const reg = REGISTRIES[currentKey] ?? { label: currentKey };
+  const csv = [
+    ["Pair", "Function", "Status", "Implementation", "Counter-examples", "Last run"].join(","),
+    ...rows.map(r => [
+      reg.label, r.name, r.status,
+      r.pending ? "Fix pending" : "Implemented",
+      r.counter_examples.length, r.last_run
+    ].map(v => `"${v}"`).join(","))
+  ].join("\n");
+  const a = document.createElement("a");
+  a.href = "data:text/csv," + encodeURIComponent(csv);
+  a.download = `see-coverage-${currentKey}.csv`;
+  a.click();
+});
+
+// ── copy SQL ──
+function copySql(btn, encoded) {
+  navigator.clipboard.writeText(decodeURIComponent(encoded));
+  btn.textContent = "✓";
+  setTimeout(() => btn.textContent = "⧉", 1200);
+}
+
+// ── theme ──
+themeToggle.addEventListener("click", () => {
+  const dark = document.documentElement.dataset.theme === "dark";
+  document.documentElement.dataset.theme = dark ? "light" : "dark";
+  themeToggle.textContent = dark ? "🌙 Dark" : "☀ Light";
+  renderTable(); // re-render pills with updated color mode
+});
+
+// ── init ──
+buildDialectSelects();
+render();
+</script>
+</body>
+</html>

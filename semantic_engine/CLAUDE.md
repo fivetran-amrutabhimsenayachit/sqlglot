@@ -17,9 +17,11 @@ semantic_engine/
   context/
     dialects.md          # docs URLs + CLI commands per dialect — source of truth
   tools/
-    compare_results.py   # CLI: normalize + compare source vs target result dicts
-    registry.py          # CLI: read/write semantic_registry/*.json
-  CLAUDE.md              # this file
+    compare_results.py      # CLI: normalize + compare source vs target result dicts
+    registry.py             # CLI: read/write semantic_registry/*.json
+    generate_dashboard.py   # CLI: regenerate semantic_engine/dashboard.html from all registry files — run automatically at end of every engine run
+  dashboard.html            # generated coverage UI — always reflects the latest registry state after a run
+  CLAUDE.md                 # this file
 
 semantic_registry/
   snowflake_to_duckdb.json   # registry for one dialect pair — keyed by function name
@@ -44,10 +46,30 @@ There is no separate docs researcher or explainer — both are steps inside the 
 
 ## Tool Contracts
 
-### `tools/compare_results.py`
+### `tools/execute_query.py`
+
+Unified execution tool for dialects with a native Arrow Engine class (DuckDB, Snowflake, BigQuery).
+Preserves types properly (`date32`, `decimal128`, `timestamp[us]`, etc.) rather than stringly-typed CLI JSON.
+
+For DuckDB, falls back to the `duckdb` Python package directly if the integration-tests submodule is not cloned — no submodule required.
 
 ```bash
-python3 semantic_engine/tools/compare_results.py \
+python3 semantic_engine/tools/execute_query.py --dialect duckdb    --sql-file /tmp/query.sql
+python3 semantic_engine/tools/execute_query.py --dialect snowflake  --sql-file /tmp/query.sql
+python3 semantic_engine/tools/execute_query.py --dialect bigquery   --sql-file /tmp/query.sql
+```
+
+Output: `{"alias1": "2024-02-29", "alias2": null}` — single-row flat JSON with normalized types.
+Exit 0 on success, exit 1 on SQL error (JSON error on stderr), exit 2 on file not found, exit 3 on missing engine.
+
+### `tools/compare_results_arrow.py`
+
+Comparison tool with two-layer normalization:
+1. String-level (ISO dates, midnight timestamps → dates, decimal trailing zeros) — pure Python, always active
+2. Pyarrow-level (float significant digits, typed decimal/timestamp normalization, complex types) — optional, used when pyarrow + integration-tests are available; silently skipped otherwise
+
+```bash
+python3 semantic_engine/tools/compare_results_arrow.py \
   --source-results '{"alias1": "value1", "alias2": null}' \
   --target-results '{"alias1": "value2", "alias2": null}'
 ```
@@ -63,11 +85,13 @@ Output (stdout, JSON):
 }
 ```
 
-Normalization applied before comparison:
-- Dates/timestamps → ISO 8601 string, UTC-normalized
-- Numerics → `decimal.Decimal` (no float precision noise)
-- Strings → trailing whitespace stripped
-- NULL on both sides → MATCH
+### `tools/generate_dashboard.py`
+
+```bash
+python3 semantic_engine/tools/generate_dashboard.py
+```
+
+Reads all `semantic_registry/*.json` files and writes a self-contained `semantic_engine/dashboard.html`. **Called automatically at the end of every engine run (Phase 4 in SKILL.md)** — the dashboard path is printed in the run summary so engineers can open it directly. Do not call manually unless regenerating outside of an engine run.
 
 ### `tools/registry.py`
 
@@ -96,6 +120,7 @@ One JSON file per dialect pair. Keyed by function name (uppercase):
     "semantic_status": "partially-equivalent",
     "implementation_pending": true,
     "last_run": "2026-05-07",
+    "execution_host": "snowflake-cloud",
     "counter_examples": [
       {
         "alias": "end_month_1",
@@ -104,7 +129,8 @@ One JSON file per dialect pair. Keyed by function name (uppercase):
         "target_result": "2024-02-28",
         "explanation": "Snowflake snaps to end of month; DuckDB does not."
       }
-    ]
+    ],
+    "skipped_cases": []
   }
 }
 ```
@@ -116,6 +142,8 @@ One JSON file per dialect pair. Keyed by function name (uppercase):
 - `unknown` — engine has not produced a verdict yet (never run, docs not found, or CLI timeout)
 
 `implementation_pending: true` whenever `semantic_status` is `partially-equivalent` or `not-equivalent`. This is the auto-generated work queue for SQLGlot developers.
+
+`skipped_cases` — optional array of test cases that were not executed because the stand-in database cannot safely reproduce them (e.g. non-ASCII inputs on local Postgres-as-Redshift, dialect-specific types unavailable locally). Each entry: `alias`, `input`, `reason`. Skipped cases do **not** influence `semantic_status`; they surface test coverage gaps for engineers to re-run against a real source cluster. The coverage dashboard displays skipped cases in the expanded row so they are never silently dropped.
 
 ---
 

@@ -29,7 +29,7 @@ The **Docs Category** column groups functions to a category index page when no p
 | Databricks | `databricks`| `databricks sql --query "<query>"`      | all           | https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-functions |
 | Spark      | `spark`     | `spark-sql -e "<query>"`                | all           | https://spark.apache.org/docs/latest/sql-ref-functions.html |
 | BigQuery   | `bigquery`  | `bq query --nouse_legacy_sql "<query>"` | all           | https://cloud.google.com/bigquery/docs/reference/standard-sql/functions-and-operators |
-| Redshift   | `redshift`  | `psql -c "<query>"`                     | all           | https://docs.aws.amazon.com/redshift/latest/dg/operators-functions.html |
+| Redshift   | `redshift`  | `psql -d postgres -c "<query>"`         | all           | https://docs.aws.amazon.com/redshift/latest/dg/operators-functions.html |
 | Postgres   | `postgres`  | `psql -c "<query>"`                     | all           | https://www.postgresql.org/docs/current/functions.html |
 | TSQL       | `tsql`      | `sqlcmd -Q "<query>"`                   | all           | https://learn.microsoft.com/en-us/sql/t-sql/functions/functions |
 | Trino      | `trino`     | `trino --execute "<query>"`             | all           | https://trino.io/docs/current/functions.html |
@@ -57,7 +57,7 @@ When a managed cloud DB is unreachable (no AWS account, no cluster, network bloc
 
 | Dialect    | Local stand-in              | CLI                  | Safe for                                                                                          | NOT safe for                                                                                                                       |
 |------------|-----------------------------|----------------------|---------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------|
-| Redshift   | local Postgres 12+ via Homebrew | `psql -d postgres -c "<query>"` | Portable SQL: `LENGTH`, `UPPER`/`LOWER`, `SUBSTRING`, `TRIM`, `POSITION`, `COALESCE`, basic math, `CHAR(n)`/`VARCHAR(n)` semantics, ANSI date functions | Redshift extensions: `DATEADD`, `DATEDIFF`, `GETDATE()`, `SYSDATE`, `CONVERT_TIMEZONE`, `LISTAGG`, `JSON_PARSE`, `SUPER` type, `APPROXIMATE`, `RATIO_TO_REPORT`, distkey/sortkey-affected behavior |
+| Redshift   | local Postgres 12+ via Homebrew | `psql -d postgres -f "<file>"` | Portable SQL: `LENGTH`, `UPPER`/`LOWER`, `SUBSTRING`, `TRIM`, `POSITION`, `COALESCE`, basic math, `CHAR(n)`/`VARCHAR(n)` semantics, ANSI date functions | Redshift extensions: `DATEADD`, `DATEDIFF`, `GETDATE()`, `SYSDATE`, `CONVERT_TIMEZONE`, `LISTAGG`, `JSON_PARSE`, `SUPER` type, `APPROXIMATE`, `RATIO_TO_REPORT`, distkey/sortkey-affected behavior |
 
 Rules when using a local stand-in:
 1. Fetch docs from the **real dialect's** URL (e.g. Redshift docs URL above), not the stand-in's.
@@ -74,7 +74,8 @@ Some functions on the "Safe for" list are only faithful to Redshift for a subset
 | `UPPER`, `LOWER`, `INITCAP` | ASCII strings (codepoints ≤ 0x7F) | Non-ASCII / accented / multibyte UTF-8 strings — Postgres default C locale leaves extended Latin unchanged; Redshift natively case-folds UTF-8. Cases like `UPPER('café')` will produce a stand-in result that is neither Redshift nor DuckDB. |
 | `LENGTH`, `LEN`, `CHAR_LENGTH` | VARCHAR / TEXT inputs of any length; CHAR(n) padded inputs (Postgres and Redshift agree on stripping trailing pad — divergence with DuckDB is real) | None currently — flagged divergences vs DuckDB are real Redshift behavior |
 | `SUBSTRING` | Positive start, ANSI-form `FROM ... FOR ...` | None currently — Postgres and Redshift both adjust length when start ≤ 0 (real divergence vs DuckDB) |
+| `SPLIT_PART` | field ≥ 1; non-empty delimiter; non-NULL inputs | **field = 0**: Redshift/Postgres raise "field position must not be zero" — batching this case aborts the entire source query. **field < 0**: same error. **empty delimiter `''`**: Postgres raises "empty delimiter is not allowed"; Redshift behavior may differ — requires real cluster. Pre-mark all three SKIPPED individually so they appear in `skipped_cases` rather than crashing the batch. |
 
 When adding a new function to the "Safe for" list, audit it for: locale/collation sensitivity, encoding assumptions, and any documented Redshift-specific extensions to the ANSI behavior. If any apply, add a row above with the unsafe input class.
 
-To start the Redshift stand-in on macOS: `brew services start postgresql@14`. Verify with `psql -d postgres -c "SELECT 1"`.
+To start the Redshift stand-in on macOS: `brew services start postgresql@14`. Verify with `psql -d postgres -c "SELECT 1"`. Always use `-d postgres` explicitly — do not rely on `$REDSHIFT_URL` or default connection heuristics, as env var availability varies across parallel agents.

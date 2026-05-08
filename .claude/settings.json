@@ -1,3 +1,30 @@
 {
-  "model": "claude-sonnet-4-6"
+  "model": "claude-sonnet-4-6",
+  "permissions": {
+    "allow": [
+      "Bash(duckdb *)",
+      "Bash(psql --version *)",
+      "Bash(psql -d postgres -c *)",
+      "Bash(psql -d postgres -f *)",
+      "Bash(python3 semantic_engine/tools/registry.py read *)",
+      "Bash(python3 semantic_engine/tools/registry.py list *)",
+      "Bash(python3 semantic_engine/tools/registry.py write *)",
+      "Bash(python3 semantic_engine/tools/generate_dashboard.py *)",
+      "Bash(python3 semantic_engine/tools/compare_results_arrow.py *)",
+      "Bash(python3 semantic_engine/tools/execute_query.py *)",
+      "Bash(python3 -m http.server 8765 *)",
+      "Bash(pkill -f *)",
+      "Bash(curl -s -o /dev/null *)",
+      "Bash(make unit *)",
+      "Bash(mkdir -p *)",
+      "Bash(open *)",
+      "Bash(cat semantic_engine/*)",
+      "Bash(cat .claude/*)",
+      "Bash(cat /tmp/see_*)",
+      "Bash(python3 semantic_engine/*)",
+      "Bash(python3 -c *)",
+      "Bash(python3 << *)",
+      "Bash(cat > /tmp/see_*)"
+    ]
+  }
 }

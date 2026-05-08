@@ -1,4 +1,36 @@
 {
+  "REPLACE": {
+    "semantic_status": "semantically-equivalent",
+    "implementation_pending": false,
+    "last_run": "2026-05-08",
+    "execution_host": "postgres-local-as-redshift",
+    "counter_examples": [],
+    "skipped_cases": []
+  },
+  "LENGTH": {
+    "semantic_status": "partially-equivalent",
+    "implementation_pending": true,
+    "last_run": "2026-05-08",
+    "execution_host": "postgres-local-as-redshift",
+    "sqlglot_transpilation": "LENGTH unchanged; CHAR(n) cast transpiled to TEXT(n) in DuckDB",
+    "counter_examples": [
+      {
+        "alias": "len_char_trailing",
+        "input": "LENGTH(CAST('cat   ' AS CHAR(6)))",
+        "source_result": 3,
+        "target_result": 6,
+        "explanation": "Redshift LENGTH on CHAR(n) strips trailing pad spaces before computing length (returns 3 for 'cat   ' in CHAR(6)). DuckDB maps CHAR(n) to TEXT/VARCHAR and preserves trailing spaces, so it counts all 6 characters."
+      },
+      {
+        "alias": "char_padded_eq",
+        "input": "CAST(CAST('john.doe' AS CHAR(20)) = 'john.doe            ' AS INTEGER)",
+        "source_result": 1,
+        "target_result": 0,
+        "explanation": "Redshift CHAR(n) equality comparison uses blank-padded comparison semantics (BPCHAR), so 'john.doe' cast to CHAR(20) equals 'john.doe            '. DuckDB treats CHAR(n) as TEXT and uses exact string comparison, so the padded and unpadded strings are not equal."
+      }
+    ],
+    "skipped_cases": []
+  },
   "UPPER": {
     "semantic_status": "semantically-equivalent",
     "implementation_pending": false,
@@ -7,40 +39,184 @@
     "counter_examples": [],
     "skipped_cases": [
       {
-        "alias": "utf8_str",
+        "alias": "upper_unicode",
         "input": "UPPER('caf\u00e9')",
-        "reason": "non-ASCII string outside stand-in safe range \u2014 requires real Redshift cluster"
+        "reason": "Non-ASCII UTF-8 input \u2014 Postgres C locale does not case-fold extended Latin; Redshift natively case-folds UTF-8. Stand-in result would not reflect real Redshift behavior."
+      },
+      {
+        "alias": "upper_german",
+        "input": "UPPER('stra\u00dfe')",
+        "reason": "Non-ASCII UTF-8 input (German \u00df) \u2014 Postgres C locale does not case-fold extended Latin; Redshift natively case-folds UTF-8. Stand-in result would not reflect real Redshift behavior."
       }
     ]
   },
-  "LENGTH": {
-    "semantic_status": "partially-equivalent",
-    "implementation_pending": true,
+  "SPLIT_PART": {
+    "semantic_status": "semantically-equivalent",
+    "implementation_pending": false,
     "last_run": "2026-05-08",
     "execution_host": "postgres-local-as-redshift",
-    "counter_examples": [
+    "counter_examples": [],
+    "skipped_cases": [
       {
-        "alias": "trailing_spaces_char",
-        "input": "LENGTH(CAST('cat   ' AS CHAR(6)))",
-        "source_result": 3,
-        "target_result": 6,
-        "explanation": "Redshift (and Postgres) strip trailing spaces before computing LENGTH on CHAR(n) columns, returning 3 for 'cat   ' padded to CHAR(6). DuckDB transpiles CHAR(6) to TEXT(6) and does not strip trailing spaces, returning 6. This divergence affects workloads that rely on CHAR-typed columns with padding. For VARCHAR inputs both dialects agree."
+        "alias": "field_zero",
+        "input": "SPLIT_PART('a@b@c', '@', 0)",
+        "reason": "field=0 raises error on Postgres stand-in, would abort batch; requires real Redshift cluster"
+      },
+      {
+        "alias": "field_negative",
+        "input": "SPLIT_PART('a@b@c', '@', -1)",
+        "reason": "field<0 raises error on Postgres stand-in; requires real Redshift cluster"
+      },
+      {
+        "alias": "empty_delimiter",
+        "input": "SPLIT_PART('a@b@c', '', 1)",
+        "reason": "empty delimiter raises error on Postgres; Redshift behavior unknown \u2014 requires real cluster"
       }
     ]
   },
-  "SUBSTRING": {
-    "semantic_status": "partially-equivalent",
-    "implementation_pending": true,
+  "CHARINDEX": {
+    "semantic_status": "unknown",
+    "implementation_pending": false,
     "last_run": "2026-05-08",
     "execution_host": "postgres-local-as-redshift",
-    "counter_examples": [
+    "execution_host_note": "CHARINDEX is a Redshift/TSQL extension not available in local Postgres stand-in. All source cases skipped. DuckDB results collected. Analytical assessment: sqlglot correctly transpiles CHARINDEX(substr, str) to STRPOS(str, substr) with argument reversal. Both functions are 1-based, return 0 when not found, return NULL for NULL inputs. Requires real Redshift cluster for authoritative verdict.",
+    "sqlglot_transpilation": "CHARINDEX(substr, str) \u2192 STRPOS(str, substr) with argument order reversal; 3-arg form (start_position) generates CASE+SUBSTRING expression",
+    "notes": "CHARINDEX is not available in local Postgres stand-in (Redshift/TSQL-specific). DuckDB STRPOS results collected. Transpilation argument reversal is correct. Verdict requires real Redshift cluster execution to confirm.",
+    "counter_examples": [],
+    "skipped_cases": [
       {
-        "alias": "start_neg",
-        "input": "SUBSTRING('caterpillar', -1, 4)",
-        "source_result": "ca",
-        "target_result": "r",
-        "explanation": "Redshift (and Postgres) with a negative start position treats start as 1 and adjusts the length to start+length-1 (i.e., -1+4-1=2 chars from position 1, yielding 'ca'). DuckDB interprets start=-1 as literally the second-to-last character, returning only 'r'. This divergence affects any workload that uses SUBSTRING with a negative start position, which is a documented Redshift feature."
+        "alias": "ci_basic_found",
+        "input": "CHARINDEX('fish', 'dogfish')",
+        "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"
+      },
+      {
+        "alias": "ci_not_found",
+        "input": "CHARINDEX('fish', 'dog')",
+        "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"
+      },
+      {
+        "alias": "ci_empty_substr",
+        "input": "CHARINDEX('\\, 'dogfish')",
+        "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"
+      },
+      {
+        "alias": "ci_null_substr",
+        "input": "CHARINDEX(NULL, 'dogfish')",
+        "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"
+      },
+      {
+        "alias": "ci_null_str",
+        "input": "CHARINDEX('fish', NULL)",
+        "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"
+      },
+      {
+        "alias": "ci_empty_str",
+        "input": "CHARINDEX('x', '')",
+        "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"
+      },
+      {
+        "alias": "ci_full_match",
+        "input": "CHARINDEX('dogfish', 'dogfish')",
+        "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"
+      },
+      {
+        "alias": "ci_first_char",
+        "input": "CHARINDEX('d', 'dogfish')",
+        "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"
+      },
+      {
+        "alias": "ci_last_char",
+        "input": "CHARINDEX('h', 'dogfish')",
+        "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"
+      },
+      {
+        "alias": "ci_multichar",
+        "input": "CHARINDEX('og', 'dogfish')",
+        "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"
+      },
+      {
+        "alias": "ci_first_of_multiple",
+        "input": "CHARINDEX('fish', 'fishfish')",
+        "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"
+      },
+      {
+        "alias": "ci_case_mismatch",
+        "input": "CHARINDEX('FISH', 'dogfish')",
+        "reason": "CHARINDEX not available in postgres-local-as-redshift stand-in"
       }
     ]
+  },
+  "LOWER": {
+    "semantic_status": "semantically-equivalent",
+    "implementation_pending": false,
+    "last_run": "2026-05-09",
+    "execution_host": "postgres-local-as-redshift",
+    "sqlglot_transpilation": "LOWER(string) \u2014 pass-through (unchanged)",
+    "notes": "6/6 test cases match. Coverage: ASCII lowercase conversion, short string, empty string, NULL input, already-lowercase string, alphanumeric mixed case. Non-ASCII (accented, multibyte) inputs are skipped on the Postgres stand-in \u2014 Postgres C locale does not case-fold extended Latin, so those inputs would not faithfully represent Redshift behavior.",
+    "counter_examples": [],
+    "skipped_cases": [
+      {
+        "alias": "lower_utf8",
+        "input": "LOWER('CAF\u00c9')",
+        "reason": "Non-ASCII UTF-8 input \u2014 Postgres C locale does not case-fold extended Latin; Redshift natively case-folds UTF-8. Stand-in result would not reflect real Redshift behavior."
+      },
+      {
+        "alias": "lower_german",
+        "input": "LOWER('STRA\u00dfE')",
+        "reason": "Non-ASCII UTF-8 input (German uppercase \u00df) \u2014 Postgres C locale does not case-fold extended Latin; Redshift natively case-folds UTF-8. Stand-in result would not reflect real Redshift behavior."
+      }
+    ]
+  },
+  "TO_CHAR": {
+    "semantic_status": "not-equivalent",
+    "implementation_pending": true,
+    "last_run": "2026-05-09",
+    "execution_host": "postgres-local-as-redshift",
+    "sqlglot_transpilation": "TO_CHAR(numeric, format) \u2192 STRFTIME(numeric, format) \u2014 INCORRECT: SQLGlot routes numeric TO_CHAR to the datetime STRFTIME function, which does not accept numeric arguments in DuckDB",
+    "counter_examples": [
+      {
+        "alias": "tochar_basic",
+        "input": "TO_CHAR(12345.67, '999,999.99')",
+        "source_result": "  12,345.67",
+        "target_result": "ERROR: No function matches strftime(DECIMAL, STRING_LITERAL)",
+        "explanation": "Redshift TO_CHAR formats numeric values using Postgres-style format patterns (9 = digit, comma = thousands separator, period = decimal point). SQLGlot transpiles numeric TO_CHAR to DuckDB STRFTIME, which is a datetime formatter only \u2014 it has no numeric overload. DuckDB has no built-in equivalent to numeric TO_CHAR, so all numeric formatting queries will fail on the target."
+      },
+      {
+        "alias": "tochar_zero",
+        "input": "TO_CHAR(0, '999,999.99')",
+        "source_result": "        .00",
+        "target_result": "ERROR: No function matches strftime(INTEGER, STRING_LITERAL)",
+        "explanation": "Same root cause as tochar_basic \u2014 STRFTIME does not accept integer arguments. Zero is a valid numeric input to Redshift TO_CHAR; no DuckDB equivalent exists."
+      },
+      {
+        "alias": "tochar_negative",
+        "input": "TO_CHAR(-125.8, '999.99')",
+        "source_result": "-125.80",
+        "target_result": "ERROR: No function matches strftime(DECIMAL, STRING_LITERAL)",
+        "explanation": "Negative numeric formatting works in Redshift TO_CHAR. SQLGlot STRFTIME transpilation fails for the same reason \u2014 DuckDB STRFTIME is datetime-only."
+      },
+      {
+        "alias": "tochar_null_val",
+        "input": "TO_CHAR(NULL::NUMERIC, '999,999.99')",
+        "source_result": null,
+        "target_result": "ERROR: No function matches strftime(INTEGER, STRING_LITERAL)",
+        "explanation": "NULL numeric input returns NULL in Redshift TO_CHAR. Cannot be verified in DuckDB due to the broken STRFTIME transpilation."
+      },
+      {
+        "alias": "tochar_decimal_sep",
+        "input": "TO_CHAR(125.8, '999D99')",
+        "source_result": " 125.80",
+        "target_result": "ERROR: No function matches strftime(DECIMAL, STRING_LITERAL)",
+        "explanation": "Redshift supports D as the locale-aware decimal separator in format patterns. SQLGlot also corrupts this pattern when converting to STRFTIME format \u2014 D is interpreted as a strftime directive and replaced with %u, further breaking the output format string."
+      },
+      {
+        "alias": "tochar_large",
+        "input": "TO_CHAR(1000000, '9,999,999')",
+        "source_result": " 1,000,000",
+        "target_result": "ERROR: No function matches strftime(INTEGER, STRING_LITERAL)",
+        "explanation": "Large integer formatting fails for the same reason. There is no numeric-to-formatted-string function in DuckDB that accepts Postgres-style format patterns."
+      }
+    ],
+    "skipped_cases": []
   }
 }

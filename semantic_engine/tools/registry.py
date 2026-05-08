@@ -10,7 +10,6 @@ Usage:
 import json
 import os
 import sys
-from datetime import date
 
 REGISTRY_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "semantic_registry")
 
@@ -39,10 +38,51 @@ def read(source: str, target: str, function: str) -> dict:
     return data.get(function.upper(), {"semantic_status": "unknown"})
 
 
+VALID_STATUSES = {"semantically-equivalent", "partially-equivalent", "not-equivalent", "unknown"}
+CE_FIELDS = ("alias", "input", "source_result", "target_result", "explanation")
+SC_FIELDS = ("alias", "input", "reason")
+
+
+def _trim_list(items: list, allowed: tuple) -> list:
+    return [{k: item[k] for k in allowed if k in item} for item in items]
+
+
 def write(source: str, target: str, function: str, verdict: dict) -> None:
+    fn = function.upper()
+    if "last_run" not in verdict:
+        raise ValueError(
+            f"verdict for {fn} is missing 'last_run'. "
+            "The function-agent must set last_run to the date it actually ran (YYYY-MM-DD)."
+        )
+    status = verdict.get("semantic_status")
+    if status not in VALID_STATUSES:
+        raise ValueError(
+            f"verdict for {fn} has invalid semantic_status {status!r}. "
+            f"Must be one of: {', '.join(sorted(VALID_STATUSES))}."
+        )
+    if "execution_host" not in verdict:
+        raise ValueError(
+            f"verdict for {fn} is missing 'execution_host'. "
+            "Record the actual host used for source execution (e.g. 'postgres-local-as-redshift')."
+        )
+    if "skipped_cases" not in verdict:
+        raise ValueError(
+            f"verdict for {fn} is missing 'skipped_cases'. "
+            "Set to [] if no cases were skipped."
+        )
+    for i, ce in enumerate(verdict.get("counter_examples", [])):
+        missing = set(CE_FIELDS) - set(ce)
+        if missing:
+            raise ValueError(
+                f"counter_example[{i}] for {fn} is missing required fields: {sorted(missing)}. "
+                f"Required: {list(CE_FIELDS)}."
+            )
+    # Strip counter_examples and skipped_cases to canonical fields only
+    verdict["counter_examples"] = _trim_list(verdict.get("counter_examples", []), CE_FIELDS)
+    verdict["skipped_cases"] = _trim_list(verdict.get("skipped_cases", []), SC_FIELDS)
+    verdict.pop("test_cases", None)
     data = _load(source, target)
-    verdict.setdefault("last_run", date.today().isoformat())
-    data[function.upper()] = verdict
+    data[fn] = verdict
     _save(source, target, data)
 
 

@@ -103,6 +103,19 @@ Apply every rule relevant to the argument's type. Mark N/A with a one-clause rea
 
 11. **Wildcard/star variants**: if `FUNC(*)`, `FUNC(t.*)`, or similar are documented, include at least one case per wildcard form.
 
+12. **CHAR(n) / fixed-width type arguments**: whenever any argument involves `CAST(x AS CHAR(n))` or the function operates on a `CHAR(n)`-typed value, include **all three** of these cases:
+    - A string whose length equals `n` exactly (no padding applied) — baseline
+    - A string **shorter than `n`** with trailing spaces already present (e.g. `'cat   '` cast to `CHAR(6)`) — exposes whether the destination strips trailing spaces before computing the result
+    - A **comparison against a blank-padded literal**: `CAST('john.doe' AS CHAR(20)) = 'john.doe            '` — exposes whether the destination uses blank-padded comparison semantics (SQL standard, used by Redshift) or exact-match semantics (used by DuckDB after CHAR→TEXT transpilation)
+
+    Rationale: CHAR(n) has two distinct divergences vs DuckDB:
+    1. **Trailing-space stripping** — Redshift strips trailing pad spaces before scalar operations (LENGTH, SUBSTRING, etc.); DuckDB does not.
+    2. **Blank-padded comparison semantics** — Redshift CHAR(n) comparisons are blank-padded (SQL standard): `CAST('x' AS CHAR(5)) = 'x    '` is TRUE. DuckDB maps CHAR(n) to TEXT, which uses exact-match semantics, so the same expression is FALSE. This is the more impactful divergence for query correctness.
+
+    **COMMON MISTAKE — wrong test input for trailing-space rule:** `CAST('hello' AS CHAR(6))` does NOT expose the padding divergence because `'hello'` has no trailing spaces. You MUST use a string that already contains trailing spaces, e.g. `'cat   '` (3 chars + 3 spaces). Only then does Redshift return 3 (trailing spaces stripped) while DuckDB returns 6 (trailing spaces preserved).
+
+    **Both divergences must be tested separately** — a LENGTH test only catches divergence #1; only a comparison test catches divergence #2.
+
 ### Additional rules for DATE/TIME functions
 
 Mark entire section N/A for non-temporal functions.
@@ -188,8 +201,9 @@ snow sql -f /tmp/see_src_query_DATEADD.sql --format json
 ```
 
 ```bash
-# Destination — read SQL from file via stdin redirection
-duckdb -json < /tmp/see_dest_query_DATEADD.sql
+# Destination — use Python API for typed Arrow results (date, decimal, timestamp properly preserved)
+# Works without integration-tests submodule: falls back to native duckdb Python package automatically.
+python3 semantic_engine/tools/execute_query.py --dialect duckdb --sql-file /tmp/see_dest_query_DATEADD.sql
 ```
 
 Set `timeout: 60000` (ms) on each Bash call. If either Bash call times out → mark all cases ⊘ SKIPPED, return early with `semantic_status: unknown`, `note: "<source|dest> CLI timed out after 60s"`.
@@ -212,16 +226,21 @@ Do not abort on partial errors.
 ## Step 6 — Compare Results
 
 ```bash
-python3 semantic_engine/tools/compare_results.py \
+python3 semantic_engine/tools/compare_results_arrow.py \
   --source-results '{"end_month_1": "2024-02-29", "null_val_1": null, ...}' \
   --target-results '{"end_month_1": "2024-02-28", "null_val_1": null, ...}'
 ```
 
-Normalization applied before comparing:
+Normalization applied before comparing (pyarrow-backed):
 - Dates and timestamps → ISO 8601, UTC-normalized
-- Numerics → Decimal (no float noise)
+- Midnight timestamps → collapsed to date strings (2024-01-31T00:00:00 == 2024-01-31)
+- Numerics → Decimal (no float noise), decimal trailing zeros stripped
+- Floats → rounded to 10 significant digits
+- Complex types (arrays, structs, maps) → element-wise normalized
 - Strings → trailing whitespace stripped
 - NULLs → equal on both sides (both NULL = MATCH)
+
+Falls back to `compare_results.py` automatically if pyarrow is not installed.
 
 Comparison is **by alias name**, not position.
 
@@ -247,39 +266,91 @@ Write a 2–3 sentence natural language explanation per counter-example:
 
 ## Step 8 — Write Registry
 
+**CRITICAL — `semantic_status` must be one of exactly four lowercase-hyphenated values:**
+- `semantically-equivalent`
+- `partially-equivalent`
+- `not-equivalent`
+- `unknown`
+
+Any other value (`EQUIVALENT`, `equivalent`, `safe`, `passing`, `DIVERGENT`, etc.) is invalid and will be **rejected by the registry tool with an error**. Use the exact strings above — no variations.
+
 ```bash
 python3 semantic_engine/tools/registry.py write <source> <dest> <FUNCTION> '<verdict_json>'
 ```
 
-Verdict schema:
+**Full verdict schema — all top-level fields are required:**
+
 ```json
 {
   "semantic_status": "semantically-equivalent | partially-equivalent | not-equivalent | unknown",
-  "implementation_pending": true,
+  "implementation_pending": false,
   "last_run": "YYYY-MM-DD",
-  "counter_examples": [
+  "execution_host": "postgres-local-as-redshift | duckdb-local | snowflake-cloud | ...",
+  "execution_host_note": "optional — explain stand-in caveats, e.g. 'CHARINDEX rewritten to STRPOS for Postgres stand-in'",
+  "sqlglot_transpilation": "SOURCE_FUNC(a, b) → dest_func(b, a) — one-line summary of what SQLGlot emitted",
+  "test_cases": [
     {
       "alias": "end_month_1",
+      "input": "DATEADD('month', 1, '2024-01-31'::DATE)",
+      "source_result": "2024-02-29",
+      "target_result": "2024-02-29"
+    }
+  ],
+  "notes": "N/N test cases match. Coverage: <brief summary of what was tested>. Any type-level caveats.",
+  "counter_examples": [
+    {
+      "alias": "end_month_2",
       "input": "DATEADD('month', 1, '2024-01-31'::DATE)",
       "source_result": "2024-02-29",
       "target_result": "2024-02-28",
       "explanation": "Snowflake snaps to end of month; DuckDB does not. Affects month-end date processing."
     }
+  ],
+  "skipped_cases": [
+    {
+      "alias": "utf8_str",
+      "input": "UPPER('café')",
+      "reason": "non-ASCII string outside stand-in safe range — requires real Redshift cluster"
+    }
   ]
 }
 ```
+
+**Field rules:**
+
+- `execution_host_note` — optional. Use when the stand-in required a rewrite (e.g. CHARINDEX → STRPOS for Postgres), or when locale/encoding caveats apply. Omit if nothing notable.
+
+- `sqlglot_transpilation` — required. Write the actual transpiled output from Step 4 as a one-line summary, e.g. `"CHARINDEX(needle, str) → STRPOS(str, needle)"` or `"SPLIT_PART — pass-through (unchanged)"`. Lets developers see what SQLGlot emitted without re-running.
+
+- `test_cases` — required. Every executed alias with its `source_result` and `target_result`, whether it matched or not. This is the full audit trail. Aliases in `counter_examples` appear here too (with their diverging results). Aliases in `skipped_cases` do **not** appear here.
+
+- `counter_examples` — required (empty `[]` if none). Only the diverging aliases, with `explanation`.
+
+- `skipped_cases` — required (empty `[]` if none). Every alias pre-marked SKIPPED in Step 5a.
+
+- `notes` — required for `semantically-equivalent` results; omit for `partially-equivalent` / `not-equivalent` / `unknown`. Write one paragraph: `"N/N test cases match. Coverage: <comma-separated list of what was tested>."` followed by any type-level caveats (e.g. return-type differences that don't affect values). This is displayed in the dashboard expanded row so engineers can see what was validated without re-reading the test cases. Model it on the Snowflake→DuckDB registry entries.
+
+**Counter-example field names are fixed — do not invent alternatives:**
+- `alias` — the SELECT column alias for this case (required)
+- `input` — the source-dialect SQL expression (required)
+- `source_result` — what the source returned (required; use `null` for SQL NULL)
+- `target_result` — what the target returned (required)
+- `explanation` — 2–3 sentences: what differs, which documented behavior causes it, when it affects real workloads (required)
+
+**Never use:** `redshift`, `duckdb`, `divergence`, `description`, `source_sql`, `dest_sql`, `root_cause` — these are non-standard and will break the dashboard renderer.
 
 ---
 
 ## Step 9 — Return Result
 
-Return this JSON block only — no SQL, no raw results:
+Return this JSON block only — no SQL, no raw results. `semantic_status` must be one of: `semantically-equivalent`, `partially-equivalent`, `not-equivalent`, `unknown` — no other values accepted.
 
 ```json
 {
   "function": "DATEADD",
   "semantic_status": "partially-equivalent",
   "implementation_pending": true,
+  "execution_host": "snowflake-cloud",
   "counter_examples": [
     {
       "alias": "end_month_1",
@@ -288,6 +359,7 @@ Return this JSON block only — no SQL, no raw results:
       "target_result": "2024-02-28",
       "explanation": "Snowflake snaps to end of month; DuckDB does not. Affects month-end date processing."
     }
-  ]
+  ],
+  "skipped_cases": []
 }
 ```

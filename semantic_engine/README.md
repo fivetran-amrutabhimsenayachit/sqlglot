@@ -30,6 +30,7 @@ The engine is a **Claude Code skill** invoked from inside Claude Code (not from 
 3. Research docs (sub-agent)  ──► fetch SF docs + DuckDB docs, extract args/edge cases, cache
 4. Validate (sub-agent × N)   ──► parallel; each function builds adversarial SELECT, runs both DBs, compares
 5. Print readiness report     ──► per-function status + natural language explanations
+6. Regenerate dashboard       ──► python3 semantic_engine/tools/generate_dashboard.py (automatic, path printed in summary)
 ```
 
 Two DB hits per function: one packed `SELECT` on the source, one transpiled query on the target. Comparison is by column alias, after normalization (ISO 8601 dates, `Decimal` numerics, UTC timestamps, `NULL = NULL`).
@@ -51,9 +52,13 @@ semantic_engine/
   tools/
     compare_results.py       # CLI: normalize + compare source vs target result dicts
     registry.py              # CLI: read/write semantic_registry/*.json
+    generate_dashboard.py    # CLI: generate dashboard.html from all registry files
 
 semantic_registry/           # (repo root) versioned verdict store
   snowflake_to_duckdb.json   # one file per dialect pair, keyed by function name
+
+semantic_engine/
+  dashboard.html             # generated coverage dashboard (run generate_dashboard.py to refresh)
 
 .claude/skills/semantic-engine/
   SKILL.md                   # skill entry point — orchestrator Claude follows
@@ -80,6 +85,19 @@ Results live at `semantic_registry/{source}_to_{target}.json`, versioned alongsi
         "explanation": "Snowflake snaps to end of month; DuckDB does not."
       }
     ]
+  },
+  "UPPER": {
+    "semantic_status": "semantically-equivalent",
+    "implementation_pending": false,
+    "last_run": "2026-05-08",
+    "counter_examples": [],
+    "skipped_cases": [
+      {
+        "alias": "utf8_str",
+        "input": "UPPER('café')",
+        "reason": "non-ASCII string outside stand-in safe range — requires real Redshift cluster"
+      }
+    ]
   }
 }
 ```
@@ -87,6 +105,18 @@ Results live at `semantic_registry/{source}_to_{target}.json`, versioned alongsi
 `semantic_status` values: `semantically-equivalent` · `partially-equivalent` · `not-equivalent` · `unknown`
 
 `implementation_pending: true` whenever the status is `partially-equivalent` or `not-equivalent` — this is the auto-generated work queue for SQLGlot developers. The registry is never edited by hand; it is always the output of the most recent engine run.
+
+### `skipped_cases`
+
+Some test cases cannot be executed safely on a stand-in database (e.g. a local Postgres acting as Redshift) and are recorded as `skipped_cases` rather than dropped silently. Each entry has:
+
+| Field | Description |
+|-------|-------------|
+| `alias` | Test case name |
+| `input` | The SQL expression that was skipped |
+| `reason` | Why it was skipped (e.g. non-ASCII input, dialect-specific type, requires real cluster) |
+
+Skipped cases do **not** affect `semantic_status` — they indicate test coverage gaps, not verdicts. They are displayed in the coverage dashboard so engineers know which inputs still need validation against a real source database. A function with only skipped cases and no counter-examples can still be `semantically-equivalent` for the subset that was safely testable.
 
 ---
 
